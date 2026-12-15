@@ -11,7 +11,7 @@ jobs:
     - name: Download and extract Ngrok
       run: |
         Invoke-WebRequest "https://equinox.io" -OutFile ngrok.zip
-        Expand-Archive ngrok.zip -DestinationPath "$env:USERPROFILE"
+        Expand-Archive ngrok.zip -DestinationPath "$env:USERPROFILE" -Force
         Remove-Item ngrok.zip
         Copy-Item "$env:USERPROFILE\ngrok.exe" "$env:GITHUB_WORKSPACE"
 
@@ -27,8 +27,10 @@ jobs:
         net localgroup administrators kamel007 /add
 
     - name: Start Ngrok Tunnel
+      env:
+        NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
       run: |
-        Start-Process -FilePath "$pwd\ngrok.exe" -ArgumentList "tcp 3389 --authtoken 3NUQsUaHBmtaWEvNEBu3ZOxzFap_4kxeiQtuos64XapLqp5rU --log=stdout" -NoNewWindow -RedirectStandardOutput ngrok.log
+        Start-Process -FilePath "$pwd\ngrok.exe" -ArgumentList "tcp 3389 --authtoken $env:NGROK_AUTHTOKEN --log=stdout" -NoNewWindow -RedirectStandardOutput ngrok.log
 
         $tunnelUrl = $null
         $timeout = 60
