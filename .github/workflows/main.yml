@@ -1,4 +1,4 @@
-name: Windows RDP via Ngrok
+name: Windows RDP via Pinggy
 
 on: [push]
 
@@ -8,33 +8,20 @@ jobs:
     timeout-minutes: 360  # GitHub Free max runtime is 6 hours
 
     steps:
-    - name: Install and Update Ngrok
-      run: |
-        winget install --id=Ngrok.Ngrok -e --accept-package-agreements --accept-source-agreements
-        $ngrokPath = (Get-Command ngrok.exe -ErrorAction SilentlyContinue).Source
-        if (-not $ngrokPath) {
-          $ngrokPath = Get-ChildItem -Path "$env:LOCALAPPDATA\Microsoft\WinGet" -Filter "ngrok.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
-        }
-        Copy-Item $ngrokPath "$env:GITHUB_WORKSPACE\ngrok.exe"
-        .\ngrok.exe update
-        .\ngrok.exe version
-
     - name: Enable RDP and Firewall
       run: |
         Set-ItemProperty -Path "HKLM:\System\CurrentControlSet\Control\Terminal Server" -Name "fDenyTSConnections" -Value 0
         Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
-        New-NetFirewallRule -DisplayName "Allow RDP via Ngrok" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
+        New-NetFirewallRule -DisplayName "Allow RDP Tunnel" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 3389
 
     - name: Create Admin User
       run: |
         net user kamel007 Kamel@123 /add
         net localgroup administrators kamel007 /add
 
-    - name: Start Ngrok Tunnel
-      env:
-        NGROK_AUTHTOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+    - name: Start RDP Tunnel
       run: |
-        Start-Process -FilePath "$pwd\ngrok.exe" -ArgumentList "tcp 3389 --authtoken $env:NGROK_AUTHTOKEN --log=stdout" -NoNewWindow -RedirectStandardOutput ngrok.log
+        Start-Process -FilePath "ssh.exe" -ArgumentList "-o StrictHostKeyChecking=no -o ServerAliveInterval=30 -p 443 -R0:localhost:3389 tcp@a.pinggy.io" -NoNewWindow -RedirectStandardOutput tunnel.log
 
         $tunnelUrl = $null
         $timeout = 60
@@ -42,18 +29,16 @@ jobs:
         while ($timeout -gt 0 -and -not $tunnelUrl) {
           Start-Sleep -Seconds 5
           $timeout -= 5
-          try {
-            $response = Invoke-RestMethod -Uri "http://localhost:4040/api/tunnels" -ErrorAction Stop
-            $tunnelUrl = $response.tunnels[0].public_url -replace "tcp://", ""
-          } catch {
-            $logContent = Get-Content ngrok.log -ErrorAction SilentlyContinue
-            $tunnelUrl = $logContent | Select-String -Pattern "tcp://([a-zA-Z0-9\.\-]+:\d+)" | ForEach-Object { $_.Matches.Groups[1].Value }
+          $logContent = Get-Content tunnel.log -ErrorAction SilentlyContinue
+          $match = $logContent | Select-String -Pattern "tcp://([a-zA-Z0-9\.\-]+:\d+)"
+          if ($match) {
+            $tunnelUrl = $match.Matches[0].Groups[1].Value
           }
         }
 
         if (-not $tunnelUrl) {
-          Get-Content ngrok.log -ErrorAction SilentlyContinue
-          Write-Output "::error::Ngrok tunnel could not be established"
+          Get-Content tunnel.log -ErrorAction SilentlyContinue
+          Write-Output "::error::Tunnel could not be established"
           exit 1
         }
 
@@ -71,8 +56,3 @@ jobs:
         Write-Output "============================================"
 
         while ($true) { Start-Sleep -Seconds 300 }
-
-    - name: Cleanup Ngrok
-      if: always()
-      run: |
-        Stop-Process -Name "ngrok" -Force -ErrorAction SilentlyContinue
