@@ -8,12 +8,14 @@ jobs:
     timeout-minutes: 360  # GitHub Free max runtime is 6 hours
 
     steps:
-    - name: Download and extract Ngrok
+    - name: Install Ngrok
       run: |
-        Invoke-WebRequest "https://equinox.io" -OutFile ngrok.zip
-        Expand-Archive ngrok.zip -DestinationPath "$env:USERPROFILE" -Force
-        Remove-Item ngrok.zip
-        Copy-Item "$env:USERPROFILE\ngrok.exe" "$env:GITHUB_WORKSPACE"
+        winget install --id=Ngrok.Ngrok -e --accept-package-agreements --accept-source-agreements
+        $ngrokPath = (Get-Command ngrok.exe -ErrorAction SilentlyContinue).Source
+        if (-not $ngrokPath) {
+          $ngrokPath = Get-ChildItem -Path "$env:LOCALAPPDATA\Microsoft\WinGet" -Filter "ngrok.exe" -Recurse | Select-Object -First 1 -ExpandProperty FullName
+        }
+        Copy-Item $ngrokPath "$env:GITHUB_WORKSPACE\ngrok.exe"
 
     - name: Enable RDP and Firewall
       run: |
